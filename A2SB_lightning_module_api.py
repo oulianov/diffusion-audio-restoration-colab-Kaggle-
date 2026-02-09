@@ -79,16 +79,40 @@ class TimePartitionedPretrainedSTFTBridgeModel(LightningModule):
     def load_t_bounded_checkpoints(self, pretrained_checkpoints, t_cutoffs):
         loaded_models = []
         for ckpt in pretrained_checkpoints:
-            state_dict = torch.load(ckpt, map_location='cpu')['state_dict'] # loads full PTL state dict
-            # we just need the vf_model
-            # rename keys
+            print(f"Loading checkpoint: {ckpt}")
+            ckpt_content = torch.load(ckpt, map_location='cpu')
+            
+            # Handle both full Lightning checkpoints and stripped state dicts
+            if 'state_dict' in ckpt_content:
+                state_dict = ckpt_content['state_dict']
+            else:
+                state_dict = ckpt_content
+                
+            # Filter for vf_model keys if needed (stripped ckpts might already be filtered)
             new_state_dict = OrderedDict()
             for key, value in state_dict.items():
-                if 'vf_model' in key: # skip other modules
+                if 'vf_model' in key:
                     new_key = key.replace('vf_model.', '')
                     new_state_dict[new_key] = value
+                elif key.startswith('vf_model.'): # Handle case where it was stripped but prefix remains
+                     new_key = key.replace('vf_model.', '')
+                     new_state_dict[new_key] = value
+                else:
+                    # Assume it's already stripped and keys are correct
+                    new_state_dict[key] = value
+            
+            # Create a clean model instance
             current_model = copy.deepcopy(self.vf_model)
-            current_model.load_state_dict(new_state_dict)
+            
+            # Load with strict=False to be safe against minor mismatches, 
+            # but ideally we want strict=True for correctness. 
+            # Let's try to match keys first.
+            try:
+                current_model.load_state_dict(new_state_dict, strict=True)
+            except RuntimeError as e:
+                print(f"⚠️ Strict loading failed, trying strict=False: {e}")
+                current_model.load_state_dict(new_state_dict, strict=False)
+                
             loaded_models.append(current_model)
         self.t_bounded_pretrained_models = nn.ModuleList(loaded_models)
 

@@ -36,11 +36,7 @@ trainer:
   profiler: null
   detect_anomaly: false
   barebones: false
-  plugins:
-    - class_path: lightning.fabric.plugins.environments.SLURMEnvironment
-      init_args:
-        auto_requeue: true
-        requeue_signal: null
+  barebones: false
   sync_batchnorm: false
   reload_dataloaders_every_n_epochs: 0
 model:
