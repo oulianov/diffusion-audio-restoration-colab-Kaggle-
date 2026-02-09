@@ -32,7 +32,7 @@ except ImportError:
 from collections import defaultdict, OrderedDict
 import copy
 import os
-from scipy.io.wavfile import write as write_wav
+import soundfile as sf
 from utils import find_middle_of_zero_segments
 
 from tqdm import tqdm
@@ -242,7 +242,7 @@ class TimePartitionedPretrainedSTFTBridgeModel(LightningModule):
 
         print(f"Writing output to {out_file}")
         os.makedirs(os.path.dirname(out_file), exist_ok=True)
-        write_wav(out_file, batch['output_sr'], reconstructed_audio)
+        sf.write(out_file, reconstructed_audio, batch['output_sr'])
 
 
 class STFTBridgeModel(LightningModule):
