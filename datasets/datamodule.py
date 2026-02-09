@@ -200,6 +200,6 @@ class STFTAudioDataModule(pl.LightningDataModule):
     def predict_dataloader(self):
         return DataLoader(
             self.predict_dataset,
-            num_workers=0, shuffle=False,
+            num_workers=16, shuffle=False,
             batch_size=1, pin_memory=False,
             drop_last=False)

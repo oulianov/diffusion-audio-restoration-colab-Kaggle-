@@ -53,12 +53,16 @@ class TimePartitionedPretrainedSTFTBridgeModel(LightningModule):
                  predict_win_length=256,
                  predict_batch_size=8,
                 #  predict_output_dir="output",
-                 output_audio_filename="recon.wav"
+                 output_audio_filenames: Optional[List[str]] = None
                  ):
         super().__init__()
-        self.predict_output_dir = os.path.dirname(output_audio_filename)
+        if output_audio_filenames is None:
+            output_audio_filenames = ["recon.wav"]
+        self.output_audio_filenames = output_audio_filenames
+        self.predict_output_dir = os.path.dirname(output_audio_filenames[0])
         for item in inspect.signature(TimePartitionedPretrainedSTFTBridgeModel).parameters:
-            setattr(self, item, eval(item))
+            if item != 'output_audio_filenames':
+                setattr(self, item, eval(item))
         self.ddpm = Diffusion(beta_max=beta_max)
         # SimpleUnet
         self.t_to_emb = SinusoidalTemporalEmbedding(n_bands=int(n_timestep_channels//2), min_freq=0.5)
@@ -144,7 +148,7 @@ class TimePartitionedPretrainedSTFTBridgeModel(LightningModule):
             if mask is not None and mask_pred_x0:
                 pred_x0 = pred_x0 * mask + (1-mask) * x_1
 
-            all_pred_x0s.append(pred_x0.cpu())
+            # all_pred_x0s.append(pred_x0.cpu())
             x_t_prev = self.ddpm.p_posterior(t_prev, t, x_t, pred_x0, ot_ode=self.use_ot_ode)
             x_t = x_t_prev
             if mask is not None:
@@ -153,7 +157,7 @@ class TimePartitionedPretrainedSTFTBridgeModel(LightningModule):
                     std_sb = self.ddpm.get_std_t(t_prev)
                     xt_true = xt_true + std_sb * torch.randn_like(xt_true)
                 x_t = (1. - mask) * xt_true + mask * x_t
-        all_pred_x0s = [multidiffusion_unpad_outputs(pred, original_width) for pred in all_pred_x0s]
+        all_pred_x0s = [multidiffusion_unpad_outputs(pred_x0.cpu(), original_width)]
         return all_pred_x0s
     
     @torch.no_grad()
@@ -212,9 +216,15 @@ class TimePartitionedPretrainedSTFTBridgeModel(LightningModule):
 
         reconstructed_audio = self.vocode_stft(x_0s[-1].cpu())[0].cpu().data.numpy()
         input_audio = self.vocode_stft(x_0_corrupted.cpu())[0].cpu().data.numpy()
-        write_wav(self.output_audio_filename, batch['output_sr'], reconstructed_audio)
-        # write_wav(os.path.join(current_out_dir, "recon.wav"), batch['output_sr'], reconstructed_audio)
-        # write_wav(os.path.join(current_out_dir, "dirty.wav"), batch['output_sr'], input_audio)
+
+        if self.output_audio_filenames is not None and batch_idx < len(self.output_audio_filenames):
+            out_file = self.output_audio_filenames[batch_idx]
+        else:
+            out_file = os.path.join(current_out_dir, f"recon_{batch_idx}.wav")
+
+        print(f"Writing output to {out_file}")
+        os.makedirs(os.path.dirname(out_file), exist_ok=True)
+        write_wav(out_file, batch['output_sr'], reconstructed_audio)
 
 
 class STFTBridgeModel(LightningModule):
@@ -270,7 +280,7 @@ class STFTBridgeModel(LightningModule):
             if mask is not None and mask_pred_x0:
                 pred_x0 = pred_x0 * mask + (1-mask) * x_1
 
-            all_pred_x0s.append(pred_x0.cpu())
+            # all_pred_x0s.append(pred_x0.cpu())
             x_t_prev = self.ddpm.p_posterior(t_prev, t, x_t, pred_x0, ot_ode=self.use_ot_ode)
 
             x_t = x_t_prev
@@ -287,7 +297,7 @@ class STFTBridgeModel(LightningModule):
 
                 x_t = (1. - mask) * xt_true + mask * x_t
 
-        return all_pred_x0s
+        return [pred_x0.cpu()]
     
     def ddpm_sample_i2sb_way(self, x_1, t_steps=None, mask=None):
         n_steps = t_steps.shape[1] - 1
@@ -324,8 +334,8 @@ class STFTBridgeModel(LightningModule):
                 
                 x_t = (1. - mask) * xt_true + mask * x_t
 
-            all_pred_x0s.append(pred_x0.cpu())
-        return all_pred_x0s
+            # all_pred_x0s.append(pred_x0.cpu())
+        return [pred_x0.cpu()]
 
     def ddpm_sample_i2sb_change_order(self, x_1, t_steps=None, mask=None):
         n_steps = t_steps.shape[1] - 1
@@ -360,11 +370,11 @@ class STFTBridgeModel(LightningModule):
 
                 pred_x0 = pred_x0 * mask + (1-mask) * xt_true
 
-            all_pred_x0s.append(pred_x0.cpu())
+            # all_pred_x0s.append(pred_x0.cpu())
             x_t_prev = self.ddpm.p_posterior(t_prev, t, x_t, pred_x0, ot_ode=self.use_ot_ode)
 
             x_t = x_t_prev
-        return all_pred_x0s
+        return [pred_x0.cpu()]
     
     def vocode_stft(self, spec_out):
         """
