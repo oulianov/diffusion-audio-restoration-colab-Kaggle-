@@ -88,29 +88,23 @@ class TimePartitionedPretrainedSTFTBridgeModel(LightningModule):
             else:
                 state_dict = ckpt_content
                 
-            # Filter for vf_model keys if needed (stripped ckpts might already be filtered)
+            # Filter for vf_model keys
             new_state_dict = OrderedDict()
             for key, value in state_dict.items():
                 if 'vf_model' in key:
                     new_key = key.replace('vf_model.', '')
                     new_state_dict[new_key] = value
-                elif key.startswith('vf_model.'): # Handle case where it was stripped but prefix remains
-                     new_key = key.replace('vf_model.', '')
-                     new_state_dict[new_key] = value
-                else:
-                    # Assume it's already stripped and keys are correct
-                    new_state_dict[key] = value
+                # We strictly ignore other keys (like t_to_emb) as they don't belong to the UNet
             
             # Create a clean model instance
             current_model = copy.deepcopy(self.vf_model)
             
-            # Load with strict=False to be safe against minor mismatches, 
-            # but ideally we want strict=True for correctness. 
-            # Let's try to match keys first.
+            # Load with strict=True
             try:
                 current_model.load_state_dict(new_state_dict, strict=True)
             except RuntimeError as e:
-                print(f"⚠️ Strict loading failed, trying strict=False: {e}")
+                print(f"⚠️ Strict loading failed: {e}")
+                # Fallback not needed if we filter correctly, but keeping for safety
                 current_model.load_state_dict(new_state_dict, strict=False)
                 
             loaded_models.append(current_model)
